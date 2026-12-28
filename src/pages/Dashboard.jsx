@@ -18,24 +18,37 @@ export default function Dashboard() {
   const [taskPriority, setTaskPriority] = useState('medium')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [projectsLoading, setProjectsLoading] = useState(true)
 
   async function load() {
-    try {
-      const [p,t,n,a] = await Promise.all([api('/projects'),api('/tasks'),api('/notifications'),api('/analytics/overview')])
-      setProjects(p.projects || [])
-      setTasks(t.tasks || [])
-      setNotifications(n.notifications || [])
-      setAnalytics(a)
-      setTaskProject(current => current || p.projects?.[0]?._id || '')
-    } catch (e) {
-      setError(e.message)
-      if (!localStorage.getItem('nexora_token')) navigate('/login')
+    setProjectsLoading(true)
+    const results = await Promise.allSettled([
+      api('/projects'),
+      api('/tasks'),
+      api('/notifications'),
+      api('/analytics/overview')
+    ])
+    const [projectResult, taskResult, notificationResult, analyticsResult] = results
+    if (projectResult.status === 'fulfilled') {
+      const list = Array.isArray(projectResult.value.projects) ? projectResult.value.projects : []
+      setProjects(list)
+      setTaskProject(current => list.some(project => project._id === current) ? current : (list[0]?._id || ''))
+    } else {
+      setError('Projects could not be loaded: ' + projectResult.reason.message)
     }
+    if (taskResult.status === 'fulfilled') setTasks(Array.isArray(taskResult.value.tasks) ? taskResult.value.tasks : [])
+    else setError(current => current || ('Tasks could not be loaded: ' + taskResult.reason.message))
+    if (notificationResult.status === 'fulfilled') setNotifications(Array.isArray(notificationResult.value.notifications) ? notificationResult.value.notifications : [])
+    else setError(current => current || ('Notifications could not be loaded: ' + notificationResult.reason.message))
+    if (analyticsResult.status === 'fulfilled') setAnalytics(analyticsResult.value)
+    else setAnalytics(null)
+    if (results.some(result => result.status === 'rejected') && !localStorage.getItem('nexora_token')) navigate('/login')
+    setProjectsLoading(false)
   }
   useEffect(() => { load() }, [])
   async function createProject(e) {
     e.preventDefault(); setBusy(true); setError('')
-    try { const d=await api('/projects',{method:'POST',body:JSON.stringify({name,description})}); setProjects([d.project,...projects]); setName(''); setDescription(''); await load() }
+    try { const d=await api('/projects',{method:'POST',body:JSON.stringify({name,description})}); setProjects(current => [d.project,...current]); setTaskProject(current => current || d.project._id); setName(''); setDescription(''); await load() }
     catch(e){setError(e.message)} finally{setBusy(false)}
   }
   async function createTask(e) {
@@ -80,7 +93,7 @@ export default function Dashboard() {
     <div id="analytics" className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">{metricCards.map(([label,value,Icon])=><div key={label} className="glass rounded-2xl p-5"><div className="flex items-center justify-between text-slate-400"><span className="text-sm">{label}</span><Icon size={18} className="text-violet-300"/></div><p className="display-font mt-3 text-3xl font-extrabold">{value}</p></div>)}</div>
     <div id="workspace" className="mt-6 grid gap-6 lg:grid-cols-2">
       <form onSubmit={createProject} className="glass h-fit rounded-2xl p-6"><h2 className="text-lg font-bold">Create a project</h2><label className="mt-4 block text-sm text-slate-300">Project name<input required maxLength={120} value={name} onChange={e=>setName(e.target.value)} className={inputClass} placeholder="Website redesign"/></label><label className="mt-4 block text-sm text-slate-300">Description<textarea maxLength={1000} value={description} onChange={e=>setDescription(e.target.value)} className={inputClass} rows="2" placeholder="What is this project about?"/></label><button disabled={busy} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 py-3 font-bold disabled:opacity-60"><Plus size={17}/>Create project</button></form>
-      <form onSubmit={createTask} className="glass h-fit rounded-2xl p-6"><h2 className="text-lg font-bold">Add a task</h2><label className="mt-4 block text-sm text-slate-300">Task title<input required maxLength={160} value={taskTitle} onChange={e=>setTaskTitle(e.target.value)} className={inputClass} placeholder="Prepare project brief"/></label><label className="mt-4 block text-sm text-slate-300">Project<select required value={taskProject} onChange={e=>setTaskProject(e.target.value)} className={inputClass}><option value="">Select a project</option>{projects.map(p=><option key={p._id} value={p._id}>{p.name}</option>)}</select></label><label className="mt-4 block text-sm text-slate-300">Priority<select value={taskPriority} onChange={e=>setTaskPriority(e.target.value)} className={inputClass}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><button disabled={busy || !projects.length} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 py-3 font-bold disabled:opacity-50"><Plus size={17}/>Add task</button>{!projects.length&&<p className="mt-2 text-xs text-slate-500">Create a project first to add tasks.</p>}</form>
+      <form onSubmit={createTask} className="glass h-fit rounded-2xl p-6"><h2 className="text-lg font-bold">Add a task</h2><label className="mt-4 block text-sm text-slate-300">Task title<input required maxLength={160} value={taskTitle} onChange={e=>setTaskTitle(e.target.value)} className={inputClass} placeholder="Prepare project brief"/></label><label className="mt-4 block text-sm text-slate-300">Project<select required disabled={projectsLoading || projects.length === 0} value={taskProject} onChange={e=>setTaskProject(e.target.value)} className={inputClass}><option value="">{projectsLoading ? "Loading projects..." : projects.length ? "Select a project" : "Create a project first"}</option>{projects.map(p=><option key={p._id} value={p._id} className="bg-slate-900 text-white">{p.name}</option>)}</select></label><label className="mt-4 block text-sm text-slate-300">Priority<select value={taskPriority} onChange={e=>setTaskPriority(e.target.value)} className={inputClass}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><button disabled={busy || !projects.length} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 py-3 font-bold disabled:opacity-50"><Plus size={17}/>Add task</button>{!projectsLoading && !projects.length && <p className="mt-2 text-xs text-amber-300">No saved projects found. Create a project above, then refresh this list.</p>}</form>
     </div>
     <div className="mt-6 grid gap-6 lg:grid-cols-2">
       <section id="projects" className="glass rounded-2xl p-6"><div className="flex items-center justify-between"><h2 className="flex items-center gap-2 text-lg font-bold"><FolderKanban size={19} className="text-violet-300"/>Projects</h2><span className="text-xs text-slate-500">{projects.length} total</span></div>{!projects.length?<p className="py-10 text-center text-sm text-slate-500">No projects yet. Create your first project.</p>:<div className="mt-4 space-y-3">{projects.map(p=><article key={p._id} className="flex items-start justify-between gap-3 rounded-xl border border-white/[.08] bg-white/[.025] p-4"><div><h3 className="font-semibold">{p.name}</h3><p className="mt-1 text-sm text-slate-400">{p.description||'No description added.'}</p><p className="mt-2 text-xs capitalize text-violet-300">{p.status}</p></div><button onClick={()=>removeProject(p._id)} aria-label="Delete project" className="rounded-lg p-2 text-slate-500 hover:text-rose-300"><Trash2 size={16}/></button></article>)}</div>}</section>
