@@ -1,0 +1,13 @@
+NEXORA QUICK START (Windows PowerShell)
+
+1) Extract the ZIP and open the NEXORA_SaaS_Starter folder in VS Code.
+2) In the VS Code terminal run: npm.cmd install
+3) Run: npm.cmd --prefix server install
+4) Copy server/.env.example to server/.env. Set JWT_SECRET to a long random value.
+5) Start MongoDB. Easiest local option (Docker Desktop installed): docker compose up -d
+6) Start both apps from the root folder: npm.cmd run dev
+7) Open http://localhost:5173
+8) Backend health: http://localhost:5000/api/health
+
+If you use MongoDB Atlas, put its connection string in server/.env as MONGODB_URI.
+Keep server/.env private. Never share database passwords or JWT secrets.
